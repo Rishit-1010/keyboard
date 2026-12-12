@@ -29,13 +29,19 @@
       <button id="themeBtn" class="btn" type="button">Dark mode</button>
     </header>
 
-    <!-- ===== Controls: record, octave, sustain, volume ===== -->
+    <!-- ===== Controls: record, sound, octave, sustain, volume ===== -->
     <section class="toolbar" aria-label="Controls">
       <button id="recordBtn" class="btn record" type="button">
         <span class="dot"></span>
         <span id="recordText">Record</span>
         <span id="timer" class="timer">00:00</span>
       </button>
+
+      <!-- Options are added by script.js from instruments.js -->
+      <label class="group">
+        Sound
+        <select id="sound" class="btn"></select>
+      </label>
 
       <div class="group">
         <button id="octDown" class="btn" type="button" aria-label="Octave down">←</button>
@@ -79,6 +85,7 @@
 
   <!-- MP3 encoder library (needs an internet connection) -->
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+  <script src="instruments.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

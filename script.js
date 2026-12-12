@@ -116,7 +116,9 @@ function scrollToRange(smooth) {
    Route: notes -> bus -> compressor -> limiter -> volume -> speakers
                                                 \-> recorder
    ============================================================ */
-let audio, bus, compressor, limiter, volumeNode, wave;
+let audio, bus, compressor, limiter, volumeNode;
+let instrument = "Piano";  // the sound chosen in the menu
+const waves = {};          // harmonic shapes, built once per instrument
 
 // Rounds off any peak above 0.8, so loud moments never crackle
 function softClipCurve() {
@@ -146,15 +148,17 @@ function initAudio() {
     compressor.connect(limiter);
     limiter.connect(volumeNode);
     volumeNode.connect(audio.destination);
-
-    // Strength of each harmonic: this gives the piano-like tone
-    const harmonics = [0, 1, 0.45, 0.25, 0.12, 0.08, 0.05, 0.03, 0.02];
-    wave = audio.createPeriodicWave(
-      new Float32Array(harmonics.length),
-      new Float32Array(harmonics)
-    );
   }
   if (audio.state !== "running") audio.resume();
+}
+
+// Turns a list of harmonic strengths into an oscillator shape
+function getWave(name) {
+  if (!waves[name]) {
+    const list = [0, ...INSTRUMENTS[name].harmonics];
+    waves[name] = audio.createPeriodicWave(new Float32Array(list.length), new Float32Array(list));
+  }
+  return waves[name];
 }
 
 function startSound(midi) {
@@ -162,47 +166,94 @@ function startSound(midi) {
   stopSound(midi, 0.02, 0);  // restart cleanly if it is still ringing
   makeRoom();
 
+  const tone = INSTRUMENTS[instrument];
   const now = audio.currentTime;
   const freq = 440 * Math.pow(2, (midi - 69) / 12);
-  const length = Math.max(1.2, 9 - (midi - FIRST_NOTE) / 11);  // low notes ring longer
+  const peak = tone.volume;
 
-  const osc = audio.createOscillator();
-  osc.setPeriodicWave(wave);
-  osc.frequency.value = freq;
-
-  // Filter: bright at the strike, softer as the note fades
-  const filter = audio.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.setValueAtTime(Math.min(freq * 10, 12000), now);
-  filter.frequency.exponentialRampToValueAtTime(Math.min(freq * 2, 8000), now + 1);
-
-  // Loudness: quick attack, then natural fade
+  // Loudness over time
   const gain = audio.createGain();
   gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(0.3, now + 0.005);
-  gain.gain.exponentialRampToValueAtTime(0.12, now + 0.25);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + length);
+  gain.gain.linearRampToValueAtTime(peak, now + tone.attack);
+
+  let length;
+  if (tone.ring) {
+    // Struck or plucked: fades by itself, low notes ring longer
+    length = Math.max(0.15, (9 - (midi - FIRST_NOTE) / 11) * tone.ring);
+    gain.gain.exponentialRampToValueAtTime(peak * 0.4, now + Math.min(0.25, length / 3));
+    gain.gain.exponentialRampToValueAtTime(0.001, now + length);
+  } else {
+    // Blown or bowed: stays while the key is held (30 seconds at most)
+    length = 30;
+    gain.gain.setTargetAtTime(peak * tone.hold, now + tone.attack, 0.15);
+    gain.gain.setTargetAtTime(0, now + length - 0.5, 0.1);
+  }
+
+  // Filter: shapes how sharp the sound is
+  const filter = audio.createBiquadFilter();
+  filter.type = "lowpass";
+  const bright = Math.min(freq * tone.bright, 12000);
+  const dull = Math.min(freq * tone.dull, 10000);
+  if (tone.swell) {
+    // Brass opens up as the note begins
+    filter.frequency.setValueAtTime(Math.min(freq * 1.5, 8000), now);
+    filter.frequency.linearRampToValueAtTime(bright, now + tone.attack * 2);
+    filter.frequency.linearRampToValueAtTime(dull, now + 1);
+  } else {
+    filter.frequency.setValueAtTime(bright, now);
+    filter.frequency.exponentialRampToValueAtTime(dull, now + 1);
+  }
 
   // The damper silences the note when the key is let go
   const damper = audio.createGain();
+  filter.connect(gain).connect(damper).connect(bus);
 
-  osc.connect(filter).connect(gain).connect(damper).connect(bus);
-  osc.onended = () => damper.disconnect();  // tidy up finished notes
-  osc.start(now);
-  osc.stop(now + length);
+  // One oscillator, or two slightly apart for a wider sound
+  const oscs = (tone.detune ? [-tone.detune / 2, tone.detune / 2] : [0]).map((cents) => {
+    const osc = audio.createOscillator();
+    osc.setPeriodicWave(getWave(instrument));
+    osc.frequency.value = freq;
+    osc.detune.value = cents;
+    osc.connect(filter);
+    return osc;
+  });
 
-  voices[midi] = { osc, damper, start: now };
+  // Vibrato: a slow second oscillator that bends the pitch
+  if (tone.vibrato) {
+    const [speed, depth] = tone.vibrato;
+    const lfo = audio.createOscillator();
+    const amount = audio.createGain();
+    lfo.frequency.value = speed;
+    amount.gain.value = depth;
+    lfo.connect(amount);
+    oscs.forEach((osc) => amount.connect(osc.detune));
+    oscs.push(lfo);  // starts and stops with the others
+  }
+
+  oscs[0].onended = () => damper.disconnect();  // tidy up finished notes
+  oscs.forEach((osc) => {
+    osc.start(now);
+    osc.stop(now + length);
+  });
+
+  voices[midi] = {
+    oscs, damper, start: now,
+    release: tone.release,
+    shortest: Math.max(MIN_NOTE, tone.attack + 0.05)  // slow sounds need longer to be heard
+  };
 }
 
 // "shortest" stops a very quick tap from being cut off before it is heard
-function stopSound(midi, release = 0.12, shortest = MIN_NOTE) {
+function stopSound(midi, release, shortest) {
   const voice = voices[midi];
   if (!voice) return;
+  if (release === undefined) release = voice.release;
+  if (shortest === undefined) shortest = voice.shortest;
   const when = Math.max(audio.currentTime, voice.start + shortest);
 
   voice.damper.gain.setValueAtTime(1, when);
   voice.damper.gain.setTargetAtTime(0, when, release / 4);  // fade without clicks
-  voice.osc.stop(when + release * 2);
+  voice.oscs.forEach((osc) => osc.stop(when + release * 2));
   delete voices[midi];
 }
 
@@ -368,6 +419,19 @@ $("octUp").addEventListener("click", () => changeOctave(1));
 $("sustainBtn").addEventListener("click", () => {
   sustainButton = !sustainButton;
   sustainChanged();
+});
+
+// Sound menu: filled from instruments.js in A to Z order
+const soundMenu = $("sound");
+Object.keys(INSTRUMENTS)
+  .sort((a, b) => a.localeCompare(b))
+  .forEach((name) => soundMenu.add(new Option(name, name)));
+soundMenu.value = instrument;
+
+soundMenu.addEventListener("change", () => {
+  instrument = soundMenu.value;
+  releaseAll();
+  soundMenu.blur();  // so the computer keys play notes again
 });
 
 $("volume").addEventListener("input", (event) => {
