@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keys · Online Piano</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+
+    <!-- ===== Header: title and theme switch ===== -->
+    <header class="header">
+      <h1>Keys</h1>
+      <button id="themeBtn" class="btn" type="button">Dark mode</button>
+    </header>
+
+    <!-- ===== Controls: record, octave, sustain, volume ===== -->
+    <section class="toolbar" aria-label="Controls">
+      <button id="recordBtn" class="btn record" type="button">
+        <span class="dot"></span>
+        <span id="recordText">Record</span>
+        <span id="timer" class="timer">00:00</span>
+      </button>
+
+      <div class="group">
+        <button id="octDown" class="btn" type="button" aria-label="Octave down">←</button>
+        <span id="rangeText" class="range-text"></span>
+        <button id="octUp" class="btn" type="button" aria-label="Octave up">→</button>
+      </div>
+
+      <button id="sustainBtn" class="btn" type="button" aria-pressed="false">Sustain</button>
+
+      <label class="group">
+        Volume
+        <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7">
+      </label>
+    </section>
+
+    <!-- ===== Mini map of all 88 keys (tap or drag to move) ===== -->
+    <div id="minimap" class="minimap" aria-label="Keyboard overview">
+      <div id="viewbox" class="viewbox"></div>
+    </div>
+
+    <!-- ===== The 88-key keyboard (keys are built by script.js) ===== -->
+    <div id="scroller" class="scroller">
+      <div id="keyboard" class="keyboard"></div>
+    </div>
+
+    <p class="hint">
+      Play with your mouse, fingers or computer keys.
+      <b>← →</b> change octave. Hold <b>Space</b> for sustain.
+    </p>
+
+    <!-- ===== Appears after a recording ===== -->
+    <section id="result" class="result" hidden>
+      <p id="status" role="status"></p>
+      <audio id="player" controls></audio>
+      <div class="group">
+        <button id="wavBtn" class="btn" type="button">Download WAV</button>
+        <button id="mp3Btn" class="btn" type="button">Download MP3</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- MP3 encoder library (needs an internet connection) -->
+  <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

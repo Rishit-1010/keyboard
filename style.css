@@ -1,0 +1,232 @@
+/* ============================================================
+   1. THEME COLOURS
+   Change a colour here and it updates everywhere.
+   ============================================================ */
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --text: #191919;
+  --muted: #6d6b66;
+  --line: #dedbd4;
+  --accent: #3b6ef5;
+  --record: #e0453a;
+}
+
+:root[data-theme="dark"] {
+  --bg: #101113;
+  --surface: #191b1f;
+  --text: #f0efec;
+  --muted: #96948f;
+  --line: #2d3036;
+  --accent: #6f98ff;
+  --record: #ff6257;
+}
+
+/* ============================================================
+   2. PAGE LAYOUT
+   ============================================================ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+[hidden] { display: none !important; }
+
+body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.app {
+  width: 100%;
+  max-width: 1200px;
+  min-width: 0;
+  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.header,
+.toolbar,
+.group,
+.result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.header { justify-content: space-between; }
+.header h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+.toolbar { justify-content: center; }
+.group { font-size: 14px; }
+
+/* ============================================================
+   3. BUTTONS AND CONTROLS
+   ============================================================ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.btn:hover { border-color: var(--muted); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--record); }
+.record.on { border-color: var(--record); }
+.record.on .dot { border-radius: 2px; animation: blink 1s infinite alternate; }
+@keyframes blink { to { opacity: 0.3; } }
+
+.timer,
+.range-text { font-variant-numeric: tabular-nums; color: var(--muted); }
+.range-text { min-width: 80px; text-align: center; }
+
+input[type="range"] { width: 110px; accent-color: var(--accent); }
+
+/* ============================================================
+   4. MINI MAP
+   ============================================================ */
+.minimap {
+  position: relative;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.minimap i { position: absolute; top: 0; }
+.minimap .w { height: 100%; border-right: 1px solid #ccc; }
+.minimap .b { height: 60%; background: #222; }
+
+/* The blue box shows which keys are on screen */
+.viewbox {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: rgba(59, 110, 245, 0.18);
+}
+
+/* ============================================================
+   5. PIANO KEYBOARD
+   --white-w controls the width of every key.
+   ============================================================ */
+.scroller {
+  overflow-x: auto;
+  padding: 10px 0 14px;
+  border-top: 3px solid var(--record);
+  scrollbar-width: thin;
+}
+
+.keyboard {
+  --white-w: 44px;
+  --white-h: 230px;
+  --black-w: 28px;
+  --black-h: 142px;
+  position: relative;
+  width: calc(var(--white-w) * 52);   /* 88 keys = 52 white + 36 black */
+  height: var(--white-h);
+  margin: 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;                 /* lets a finger slide across keys */
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.key.white {
+  width: var(--white-w);
+  height: var(--white-h);
+  padding-bottom: 10px;
+  border: 1px solid #c9c6bf;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(#fff 85%, #efede8);
+  color: #333;
+}
+
+.key.black {
+  z-index: 2;
+  width: var(--black-w);
+  height: var(--black-h);
+  padding-bottom: 8px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(#111, #34343a);
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+
+/* Pressed keys */
+.key.white.active { background: #cbdaff; }
+.key.black.active { background: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+
+/* Labels: computer key on top, note name below */
+.key span { pointer-events: none; line-height: 1; }
+.note { font-size: 11px; }
+.black .note { font-size: 10px; }
+.note.c { font-weight: 700; }
+
+.pc {
+  min-width: 20px;
+  padding: 4px 3px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.pc:empty { visibility: hidden; }
+
+/* ============================================================
+   6. HINT AND RECORDING RESULT
+   ============================================================ */
+.hint { text-align: center; font-size: 13px; color: var(--muted); }
+
+.result {
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.result p { width: 100%; text-align: center; font-size: 14px; }
+.result audio { height: 38px; max-width: 100%; }
+
+/* ============================================================
+   7. SMALL SCREENS
+   ============================================================ */
+@media (max-width: 600px) {
+  .keyboard { --white-w: 40px; --white-h: 200px; --black-w: 26px; --black-h: 124px; }
+}
