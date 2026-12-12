@@ -5,6 +5,8 @@ const FIRST_NOTE = 21;    // MIDI number of A0, the lowest piano key
 const LAST_NOTE = 108;    // MIDI number of C8, the highest piano key
 const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const MAX_SECONDS = 600;  // longest recording: 10 minutes
+const MIN_NOTE = 0.12;    // every note sounds at least this long (seconds)
+const MAX_VOICES = 32;    // most notes ringing at once, so fast playing never lags
 
 // Computer keys, in order from the starting C upwards: [key code, label]
 const PC_KEYS = [
@@ -111,10 +113,21 @@ function scrollToRange(smooth) {
 
 /* ============================================================
    5. SOUND ENGINE (Web Audio: no sound files needed)
-   Route: notes -> bus -> compressor -> volume -> speakers
-                                    \-> recorder
+   Route: notes -> bus -> compressor -> limiter -> volume -> speakers
+                                                \-> recorder
    ============================================================ */
-let audio, bus, compressor, volumeNode, wave;
+let audio, bus, compressor, limiter, volumeNode, wave;
+
+// Rounds off any peak above 0.8, so loud moments never crackle
+function softClipCurve() {
+  const curve = new Float32Array(2049);
+  for (let i = 0; i < curve.length; i++) {
+    const x = i / 1024 - 1;  // from -1 to 1
+    const level = Math.abs(x);
+    curve[i] = level < 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((level - 0.8) / 0.2));
+  }
+  return curve;
+}
 
 function initAudio() {
   if (!audio) {
@@ -122,12 +135,16 @@ function initAudio() {
     audio = new AudioCtx({ sampleRate: 44100 });
 
     bus = audio.createGain();
+    bus.gain.value = 0.55;  // headroom so fast, busy playing does not distort
     compressor = audio.createDynamicsCompressor();  // stops chords distorting
+    limiter = audio.createWaveShaper();
+    limiter.curve = softClipCurve();
     volumeNode = audio.createGain();
     volumeNode.gain.value = $("volume").value;
 
     bus.connect(compressor);
-    compressor.connect(volumeNode);
+    compressor.connect(limiter);
+    limiter.connect(volumeNode);
     volumeNode.connect(audio.destination);
 
     // Strength of each harmonic: this gives the piano-like tone
@@ -142,7 +159,8 @@ function initAudio() {
 
 function startSound(midi) {
   initAudio();
-  stopSound(midi, 0.02);  // restart cleanly if it is still ringing
+  stopSound(midi, 0.02, 0);  // restart cleanly if it is still ringing
+  makeRoom();
 
   const now = audio.currentTime;
   const freq = 440 * Math.pow(2, (midi - 69) / 12);
@@ -165,30 +183,37 @@ function startSound(midi) {
   gain.gain.exponentialRampToValueAtTime(0.12, now + 0.25);
   gain.gain.exponentialRampToValueAtTime(0.001, now + length);
 
-  osc.connect(filter).connect(gain).connect(bus);
+  // The damper silences the note when the key is let go
+  const damper = audio.createGain();
+
+  osc.connect(filter).connect(gain).connect(damper).connect(bus);
+  osc.onended = () => damper.disconnect();  // tidy up finished notes
   osc.start(now);
   osc.stop(now + length);
 
-  voices[midi] = { osc, gain };
+  voices[midi] = { osc, damper, start: now };
 }
 
-function stopSound(midi, release = 0.12) {
+// "shortest" stops a very quick tap from being cut off before it is heard
+function stopSound(midi, release = 0.12, shortest = MIN_NOTE) {
   const voice = voices[midi];
   if (!voice) return;
-  const now = audio.currentTime;
-  const param = voice.gain.gain;
+  const when = Math.max(audio.currentTime, voice.start + shortest);
 
-  // Freeze the current loudness, then fade out without clicks
-  if (param.cancelAndHoldAtTime) {
-    param.cancelAndHoldAtTime(now);
-  } else {
-    const level = param.value;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(level, now);
-  }
-  param.setTargetAtTime(0, now, release / 4);
-  voice.osc.stop(now + release * 2);
+  voice.damper.gain.setValueAtTime(1, when);
+  voice.damper.gain.setTargetAtTime(0, when, release / 4);  // fade without clicks
+  voice.osc.stop(when + release * 2);
   delete voices[midi];
+}
+
+// Too many notes ringing: fade out the oldest, preferring ones not held down
+function makeRoom() {
+  const ringing = Object.keys(voices);
+  if (ringing.length < MAX_VOICES) return;
+  const free = ringing.filter((midi) => holders[midi].size === 0);
+  const list = free.length ? free : ringing;
+  const oldest = list.reduce((a, b) => (voices[a].start <= voices[b].start ? a : b));
+  stopSound(oldest, 0.05, 0);
 }
 
 /* ============================================================
@@ -236,35 +261,49 @@ function releaseAll() {
 /* ============================================================
    7. MOUSE AND TOUCH
    ============================================================ */
-function noteAt(event) {
-  const el = document.elementFromPoint(event.clientX, event.clientY);
+function noteAt(x, y) {
+  const el = document.elementFromPoint(x, y);
   const key = el && el.closest(".key");
   return key ? Number(key.dataset.midi) : null;
+}
+
+// Moves one finger (or the mouse) to a point, changing notes if needed
+function movePointer(id, x, y) {
+  const pointer = pointers[id];
+  const midi = noteAt(x, y);
+  pointer.x = x;
+  pointer.y = y;
+  if (midi === pointer.midi) return;
+  if (pointer.midi !== null) release(pointer.midi, "p" + id);
+  if (midi !== null) press(midi, "p" + id);
+  pointer.midi = midi;
 }
 
 keyboard.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
-  const midi = noteAt(event);
-  pointers[event.pointerId] = midi;
-  if (midi !== null) press(midi, "p" + event.pointerId);
+  pointers[event.pointerId] = { midi: null, x: 0, y: 0 };
+  movePointer(event.pointerId, event.clientX, event.clientY);
 });
 
-// Sliding across keys plays each one (glissando)
+// Sliding across keys plays each one (glissando).
+// A fast swipe jumps far between two events, so we also check the points between.
 window.addEventListener("pointermove", (event) => {
   const id = event.pointerId;
   if (!(id in pointers)) return;
-  const midi = noteAt(event);
-  if (midi === pointers[id]) return;
-  if (pointers[id] !== null) release(pointers[id], "p" + id);
-  if (midi !== null) press(midi, "p" + id);
-  pointers[id] = midi;
+  const { x, y } = pointers[id];
+  const dx = event.clientX - x;
+  const dy = event.clientY - y;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));  // one check every 8px
+  for (let i = 1; i <= steps; i++) {
+    movePointer(id, x + (dx * i) / steps, y + (dy * i) / steps);
+  }
 });
 
 function pointerEnd(event) {
   const id = event.pointerId;
   if (!(id in pointers)) return;
-  if (pointers[id] !== null) release(pointers[id], "p" + id);
+  if (pointers[id].midi !== null) release(pointers[id].midi, "p" + id);
   delete pointers[id];
 }
 window.addEventListener("pointerup", pointerEnd);
@@ -423,7 +462,7 @@ async function startRecording() {
     if (event.data === "done") finishRecording();
     else chunks.push(event.data);
   };
-  compressor.connect(recorder);
+  limiter.connect(recorder);
   recorder.connect(audio.destination);  // keeps it running (it outputs silence)
 
   startTime = Date.now();
@@ -444,7 +483,7 @@ function stopRecording() {
 }
 
 function finishRecording() {
-  compressor.disconnect(recorder);
+  limiter.disconnect(recorder);
   recorder.disconnect();
   recorder = null;
   $("recordBtn").classList.remove("on");
