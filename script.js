@@ -7,6 +7,7 @@ const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A"
 const MAX_SECONDS = 600;  // longest recording: 10 minutes
 const MIN_NOTE = 0.12;    // every note sounds at least this long (seconds)
 const MAX_VOICES = 32;    // most notes ringing at once, so fast playing never lags
+const MAX_ATTACK = 0.04;  // no sound takes longer than this to be heard (seconds)
 
 // Computer keys, in order from the starting C upwards: [key code, label]
 const PC_KEYS = [
@@ -134,11 +135,22 @@ function softClipCurve() {
 function initAudio() {
   if (!audio) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    audio = new AudioCtx({ sampleRate: 44100 });
+    // Use the device's own sample rate: converting it adds delay
+    audio = new AudioCtx({ latencyHint: "interactive" });
+    if (audio.sampleRate > 48000) {
+      audio.close();
+      audio = new AudioCtx({ latencyHint: "interactive", sampleRate: 48000 });  // MP3 limit
+    }
 
     bus = audio.createGain();
     bus.gain.value = 0.55;  // headroom so fast, busy playing does not distort
     compressor = audio.createDynamicsCompressor();  // stops chords distorting
+    // Gentle settings, so new notes stay clear while others are still ringing
+    compressor.threshold.value = -10;
+    compressor.knee.value = 6;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.002;
+    compressor.release.value = 0.1;
     limiter = audio.createWaveShaper();
     limiter.curve = softClipCurve();
     volumeNode = audio.createGain();
@@ -148,8 +160,20 @@ function initAudio() {
     compressor.connect(limiter);
     limiter.connect(volumeNode);
     volumeNode.connect(audio.destination);
+    keepAwake();
   }
   if (audio.state !== "running") audio.resume();
+}
+
+// Some devices (especially with Bluetooth) doze off in silence and then swallow
+// or delay the next note. A tone far too quiet to hear keeps them ready.
+function keepAwake() {
+  const tone = audio.createOscillator();
+  const level = audio.createGain();
+  tone.frequency.value = 30;
+  level.gain.value = 0.0001;
+  tone.connect(level).connect(audio.destination);  // not recorded
+  tone.start();
 }
 
 // Turns a list of harmonic strengths into an oscillator shape
@@ -170,11 +194,12 @@ function startSound(midi) {
   const now = audio.currentTime;
   const freq = 440 * Math.pow(2, (midi - 69) / 12);
   const peak = tone.volume;
+  const attack = Math.min(tone.attack, MAX_ATTACK);
 
   // Loudness over time
   const gain = audio.createGain();
   gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(peak, now + tone.attack);
+  gain.gain.linearRampToValueAtTime(peak, now + attack);
 
   let length;
   if (tone.ring) {
@@ -185,7 +210,7 @@ function startSound(midi) {
   } else {
     // Blown or bowed: stays while the key is held (30 seconds at most)
     length = 30;
-    gain.gain.setTargetAtTime(peak * tone.hold, now + tone.attack, 0.15);
+    gain.gain.setTargetAtTime(peak * tone.hold, now + attack, 0.15);
     gain.gain.setTargetAtTime(0, now + length - 0.5, 0.1);
   }
 
@@ -197,7 +222,7 @@ function startSound(midi) {
   if (tone.swell) {
     // Brass opens up as the note begins
     filter.frequency.setValueAtTime(Math.min(freq * 1.5, 8000), now);
-    filter.frequency.linearRampToValueAtTime(bright, now + tone.attack * 2);
+    filter.frequency.linearRampToValueAtTime(bright, now + attack * 2);
     filter.frequency.linearRampToValueAtTime(dull, now + 1);
   } else {
     filter.frequency.setValueAtTime(bright, now);
@@ -239,7 +264,7 @@ function startSound(midi) {
   voices[midi] = {
     oscs, damper, start: now,
     release: tone.release,
-    shortest: Math.max(MIN_NOTE, tone.attack + 0.05)  // slow sounds need longer to be heard
+    shortest: MIN_NOTE
   };
 }
 
@@ -361,8 +386,11 @@ window.addEventListener("pointerup", pointerEnd);
 window.addEventListener("pointercancel", pointerEnd);
 keyboard.addEventListener("contextmenu", (event) => event.preventDefault());
 
-// Some phones only allow sound to start when a finger is lifted
-document.addEventListener("touchend", () => audio && audio.resume());
+// Wake the sound engine at the very first touch, click or key press,
+// so no later note has to wait for it
+["pointerdown", "pointerup", "touchend", "keydown"].forEach((type) =>
+  document.addEventListener(type, initAudio, true)
+);
 
 /* ============================================================
    8. COMPUTER KEYBOARD
@@ -664,6 +692,7 @@ $("mp3Btn").addEventListener("click", () => {
 /* ============================================================
    13. START THE APP
    ============================================================ */
+initAudio();  // build the sound engine before the first note
 buildKeyboard();
 updateLabels();
 scrollToRange(false);
