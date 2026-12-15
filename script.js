@@ -161,6 +161,7 @@ function initAudio() {
     limiter.connect(volumeNode);
     volumeNode.connect(audio.destination);
     keepAwake();
+    Object.keys(INSTRUMENTS).forEach(getWave);  // prepare every sound now, not on first use
   }
   if (audio.state !== "running") audio.resume();
 }
