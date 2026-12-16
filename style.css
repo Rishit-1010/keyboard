@@ -51,8 +51,7 @@ body {
 
 .header,
 .toolbar,
-.group,
-.result {
+.group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -213,20 +212,108 @@ input[type="range"] { width: 110px; accent-color: var(--accent); }
    ============================================================ */
 .hint { text-align: center; font-size: 13px; color: var(--muted); }
 
-.result {
-  justify-content: center;
+/* ============================================================
+   7. RHYTHM, METRONOME AND RECORDER
+   ============================================================ */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
 
-.result p { width: 100%; text-align: center; font-size: 14px; }
-.result audio { height: 38px; max-width: 100%; }
+.panel h2 { font-size: 16px; font-weight: 600; }
+.note-text { font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.readout { font-size: 14px; color: var(--muted); }
+
+.btn.small { height: 30px; padding: 0 12px; font-size: 13px; }
+
+.num {
+  width: 64px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: center;
+}
+
+input[type="checkbox"],
+input[type="radio"] { accent-color: var(--accent); }
+
+/* Rhythm names written along the keys while Select is on */
+.rhy {
+  display: none;
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%) rotate(180deg);
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.selecting .key.sel .rhy { display: block; }
+.selecting .key:not(.sel) { opacity: 0.35; }
+.selecting .key.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.key.picked { background: var(--accent); }
+
+/* Small bar on top of the key whose rhythm is playing */
+.key.rhythm-on::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background: var(--accent);
+}
+
+/* Recorder tracks */
+.tracks { display: flex; flex-direction: column; gap: 8px; list-style: none; }
+
+.track {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 52px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.track:has(input:checked) { border-color: var(--accent); }
+
+.arm { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.wave { width: 100%; height: 40px; display: block; }
+.len { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.track-buttons { display: flex; gap: 8px; }
 
 /* ============================================================
-   7. SMALL SCREENS
+   8. SMALL SCREENS
    ============================================================ */
 @media (max-width: 600px) {
   .keyboard { --white-w: 40px; --white-h: 200px; --black-w: 26px; --black-h: 124px; }
+
+  /* Track rows: name and buttons on top, wave underneath */
+  .track { grid-template-columns: minmax(0, 1fr) auto; }
+  .track .wave { grid-column: 1 / -1; grid-row: 2; }
+  .track .len { text-align: right; }
 }

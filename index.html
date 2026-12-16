@@ -19,7 +19,7 @@
   <meta name="twitter:card" content="summary_large_image">
 
   <!-- Raise the ?v= number after a change, so browsers load the new files -->
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <main class="app">
@@ -30,14 +30,8 @@
       <button id="themeBtn" class="btn" type="button">Dark mode</button>
     </header>
 
-    <!-- ===== Controls: record, sound, octave, sustain, volume ===== -->
+    <!-- ===== Controls: sound, octave, sustain, volume ===== -->
     <section class="toolbar" aria-label="Controls">
-      <button id="recordBtn" class="btn record" type="button">
-        <span class="dot"></span>
-        <span id="recordText">Record</span>
-        <span id="timer" class="timer">00:00</span>
-      </button>
-
       <!-- Options are added by script.js from instruments.js -->
       <label class="group">
         Sound
@@ -71,22 +65,81 @@
     <p class="hint">
       Play with your mouse, fingers or computer keys.
       <b>← →</b> change octave. Hold <b>Space</b> for sustain.
+      Press <b>Select</b>, then a key, to start a rhythm.
     </p>
 
-    <!-- ===== Appears after a recording ===== -->
-    <section id="result" class="result" hidden>
-      <p id="status" role="status"></p>
-      <audio id="player" controls></audio>
-      <div class="group">
-        <button id="wavBtn" class="btn" type="button">Download WAV</button>
-        <button id="mp3Btn" class="btn" type="button">Download MP3</button>
+    <!-- ===== Rhythm (like the SELECT and STOP buttons of a Casio SA keyboard) ===== -->
+    <section class="panel" aria-label="Rhythm and metronome">
+      <h2>Rhythm and metronome</h2>
+
+      <div class="row">
+        <button id="selectBtn" class="btn" type="button" aria-pressed="false">Select</button>
+        <button id="rhythmStopBtn" class="btn" type="button">Stop</button>
+        <span id="rhythmName" class="readout" role="status"></span>
+      </div>
+      <p class="note-text">
+        Press Select, then a <b>white key</b> (C3 to G5) for a drum rhythm
+        or a <b>black key</b> for a rhythm with bass and chords.
+      </p>
+
+      <div class="row">
+        <button id="metroBtn" class="btn" type="button" aria-pressed="false">Metronome</button>
+
+        <div class="group">
+          Tempo
+          <button id="bpmDown" class="btn small" type="button" aria-label="Slower">−</button>
+          <input id="bpm" class="num" type="number" min="40" max="240" value="100" aria-label="Beats per minute">
+          <button id="bpmUp" class="btn small" type="button" aria-label="Faster">+</button>
+          BPM
+        </div>
+
+        <input id="bpmSlider" type="range" min="40" max="240" value="100" aria-label="Tempo">
+
+        <label class="group">
+          Time
+          <select id="timeSig" class="btn"></select>
+        </label>
+
+        <label class="group">
+          <input id="countIn" type="checkbox">
+          Count-in
+        </label>
+      </div>
+    </section>
+
+    <!-- ===== Recorder: four layered tracks (rows are built by recorder.js) ===== -->
+    <section class="panel" aria-label="Recorder">
+      <h2>Recorder</h2>
+      <p class="note-text">
+        Record up to four layered tracks, mix them together and export your
+        performance as an MP3 file. The metronome is heard but never recorded.
+      </p>
+
+      <div class="row">
+        <button id="recordBtn" class="btn record" type="button">
+          <span class="dot"></span>
+          <span id="recordText">Record</span>
+        </button>
+        <button id="playBtn" class="btn" type="button" disabled>Play</button>
+        <span id="timer" class="timer">00:00</span>
+      </div>
+
+      <ol id="tracks" class="tracks"></ol>
+
+      <div class="row">
+        <button id="mp3Btn" class="btn" type="button" disabled>Export MP3</button>
+        <button id="wavBtn" class="btn" type="button" disabled>Export WAV</button>
+        <span id="status" class="readout" role="status"></span>
       </div>
     </section>
   </main>
 
   <!-- MP3 encoder library (needs an internet connection) -->
   <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-  <script src="instruments.js?v=3"></script>
-  <script src="script.js?v=3"></script>
+  <script src="instruments.js?v=4"></script>
+  <script src="rhythms.js?v=4"></script>
+  <script src="script.js?v=4"></script>
+  <script src="rhythm.js?v=4"></script>
+  <script src="recorder.js?v=4"></script>
 </body>
 </html>

@@ -4,7 +4,6 @@
 const FIRST_NOTE = 21;    // MIDI number of A0, the lowest piano key
 const LAST_NOTE = 108;    // MIDI number of C8, the highest piano key
 const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const MAX_SECONDS = 600;  // longest recording: 10 minutes
 const MIN_NOTE = 0.12;    // every note sounds at least this long (seconds)
 const MAX_VOICES = 32;    // most notes ringing at once, so fast playing never lags
 const MAX_ATTACK = 0.04;  // no sound takes longer than this to be heard (seconds)
@@ -114,7 +113,7 @@ function scrollToRange(smooth) {
 
 /* ============================================================
    5. SOUND ENGINE (Web Audio: no sound files needed)
-   Route: notes -> bus -> compressor -> limiter -> volume -> speakers
+   Route: notes + rhythm -> bus -> compressor -> limiter -> volume -> speakers
                                                 \-> recorder
    ============================================================ */
 let audio, bus, compressor, limiter, volumeNode;
@@ -301,6 +300,7 @@ const isSustaining = () => sustainButton || sustainSpace;
 
 function press(midi, source) {
   if (!keyEls[midi] || holders[midi].has(source)) return;
+  if (selecting && handleSelectKey(midi)) return;  // Select is on: pick a rhythm, play no note
   holders[midi].add(source);
   keyEls[midi].classList.add("active");
   startSound(midi);
@@ -396,8 +396,12 @@ keyboard.addEventListener("contextmenu", (event) => event.preventDefault());
 /* ============================================================
    8. COMPUTER KEYBOARD
    ============================================================ */
+// True while typing in the tempo box or using a menu (keys must not play notes then)
+const typingInField = (event) => event.target.matches('input[type="number"], select');
+
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;  // keep browser shortcuts
+  if (typingInField(event)) return;
 
   if (event.code === "Space") {
     event.preventDefault();
@@ -420,6 +424,7 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keyup", (event) => {
+  if (typingInField(event) && !(event.code in pcDown)) return;
   if (event.code === "Space") {
     event.preventDefault();
     sustainSpace = false;
@@ -471,6 +476,7 @@ function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $("themeBtn").textContent = theme === "dark" ? "Light mode" : "Dark mode";
   try { localStorage.setItem("theme", theme); } catch (e) { /* storage blocked */ }
+  if (typeof drawAllWaves === "function") drawAllWaves();  // wave colours follow the theme
 }
 
 $("themeBtn").addEventListener("click", () => {
@@ -508,190 +514,17 @@ scroller.addEventListener("scroll", updateViewbox);
 window.addEventListener("resize", updateViewbox);
 
 /* ============================================================
-   11. RECORDING
-   A small "worklet" copies the raw sound while you play.
+   11. RECORDING AND EXPORT: see recorder.js
    ============================================================ */
-const WORKLET_CODE = `
-  class Recorder extends AudioWorkletProcessor {
-    constructor() {
-      super();
-      this.on = true;
-      this.port.onmessage = () => { this.on = false; this.port.postMessage("done"); };
-    }
-    process(inputs) {
-      const channel = inputs[0][0];
-      if (this.on && channel) this.port.postMessage(channel.slice(0));
-      return this.on;
-    }
-  }
-  registerProcessor("recorder", Recorder);
-`;
-
-let recorder = null;     // the active worklet node
-let chunks = [];         // recorded pieces of sound
-let timerId = null;
-let startTime = 0;
-let moduleLoaded = false;
-let busy = false;        // ignores double clicks while starting
-let recording = null;    // finished recording (Float32Array)
-let previewUrl = null;
-
-const formatTime = (s) =>
-  String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
-
-async function startRecording() {
-  initAudio();
-  if (!moduleLoaded) {
-    // A data: link works even when index.html is opened straight from a folder
-    await audio.audioWorklet.addModule(
-      "data:text/javascript," + encodeURIComponent(WORKLET_CODE)
-    );
-    moduleLoaded = true;
-  }
-
-  chunks = [];
-  recorder = new AudioWorkletNode(audio, "recorder");
-  recorder.port.onmessage = (event) => {
-    if (event.data === "done") finishRecording();
-    else chunks.push(event.data);
-  };
-  limiter.connect(recorder);
-  recorder.connect(audio.destination);  // keeps it running (it outputs silence)
-
-  startTime = Date.now();
-  timerId = setInterval(() => {
-    const seconds = (Date.now() - startTime) / 1000;
-    $("timer").textContent = formatTime(seconds);
-    if (seconds >= MAX_SECONDS) stopRecording();
-  }, 200);
-
-  $("recordBtn").classList.add("on");
-  $("recordText").textContent = "Stop";
-  $("result").hidden = true;
-}
-
-function stopRecording() {
-  clearInterval(timerId);
-  recorder.port.postMessage("stop");  // worklet answers "done"
-}
-
-function finishRecording() {
-  limiter.disconnect(recorder);
-  recorder.disconnect();
-  recorder = null;
-  $("recordBtn").classList.remove("on");
-  $("recordText").textContent = "Record";
-
-  // Join all the pieces into one long list of samples
-  recording = new Float32Array(chunks.reduce((sum, c) => sum + c.length, 0));
-  let position = 0;
-  for (const chunk of chunks) {
-    recording.set(chunk, position);
-    position += chunk.length;
-  }
-
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = URL.createObjectURL(makeWav(recording, audio.sampleRate));
-  $("player").src = previewUrl;
-  $("status").textContent =
-    "Recording ready (" + formatTime(Math.ceil(recording.length / audio.sampleRate)) + ")";
-  $("result").hidden = false;
-}
-
-$("recordBtn").addEventListener("click", async () => {
-  if (busy) return;
-  busy = true;
-  try {
-    if (recorder) stopRecording();
-    else await startRecording();
-  } catch (error) {
-    console.error(error);
-    $("status").textContent = "Recording is not supported in this browser.";
-    $("result").hidden = false;
-  }
-  busy = false;
-});
 
 // So that Space means "sustain" and does not click the last button again
-document.querySelectorAll("button").forEach((button) =>
-  button.addEventListener("click", () => button.blur())
-);
-
-/* ============================================================
-   12. SAVING AS WAV AND MP3
-   ============================================================ */
-// Converts sound from the -1..1 range to 16-bit numbers
-function toInt16(samples) {
-  const out = new Int16Array(samples.length);
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    out[i] = s < 0 ? s * 32768 : s * 32767;
-  }
-  return out;
-}
-
-// A WAV file is a 44-byte header followed by the samples
-function makeWav(samples, rate) {
-  const data = toInt16(samples);
-  const view = new DataView(new ArrayBuffer(44));
-  const text = (at, str) => [...str].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
-
-  text(0, "RIFF");
-  view.setUint32(4, 36 + data.byteLength, true);
-  text(8, "WAVE");
-  text(12, "fmt ");
-  view.setUint32(16, 16, true);        // size of this section
-  view.setUint16(20, 1, true);         // uncompressed audio
-  view.setUint16(22, 1, true);         // mono
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);  // bytes per second
-  view.setUint16(32, 2, true);         // bytes per sample
-  view.setUint16(34, 16, true);        // bits per sample
-  text(36, "data");
-  view.setUint32(40, data.byteLength, true);
-
-  return new Blob([view, data], { type: "audio/wav" });
-}
-
-function makeMp3(samples, rate) {
-  const encoder = new lamejs.Mp3Encoder(1, rate, 192);  // mono, 192 kbps
-  const data = toInt16(samples);
-  const parts = [];
-  for (let i = 0; i < data.length; i += 1152) {
-    const part = encoder.encodeBuffer(data.subarray(i, i + 1152));
-    if (part.length) parts.push(part);
-  }
-  parts.push(encoder.flush());
-  return new Blob(parts, { type: "audio/mpeg" });
-}
-
-function download(blob, filename) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
-$("wavBtn").addEventListener("click", () => {
-  download(makeWav(recording, audio.sampleRate), "my-recording.wav");
-});
-
-$("mp3Btn").addEventListener("click", () => {
-  if (!window.lamejs) {
-    $("status").textContent = "MP3 needs an internet connection. Reload and try again, or use WAV.";
-    return;
-  }
-  $("status").textContent = "Making your MP3…";
-  // Short delay so the message appears before the heavy work starts
-  setTimeout(() => {
-    download(makeMp3(recording, audio.sampleRate), "my-recording.mp3");
-    $("status").textContent = "MP3 downloaded.";
-  }, 50);
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button) button.blur();
 });
 
 /* ============================================================
-   13. START THE APP
+   12. START THE APP
    ============================================================ */
 initAudio();  // build the sound engine before the first note
 buildKeyboard();
